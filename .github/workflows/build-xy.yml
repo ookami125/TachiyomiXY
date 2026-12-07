@@ -16,9 +16,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - name: Install Android SDK
-        run: sdkmanager 'platforms;android-37'
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37'
       - name: Restore optional debug signing key
         env:
           XY_SIGNING_KEY: ${{ secrets.XY_SIGNING_KEY }}
