@@ -20,7 +20,18 @@ import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation.NavigationRegion
+import eu.kanade.tachiyomi.source.model.Page
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.cancel
 import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.injectLazy
@@ -51,6 +62,47 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
      * Adapter of the pager.
      */
     private val adapter = PagerViewerAdapter(this)
+    private var stitchJob: Job? = null
+    private val checkedStitches = mutableSetOf<ReaderPage>()
+
+    private fun checkForStitch(page: ReaderPage, hasExtraPage: Boolean) {
+        stitchJob?.cancel()
+        if (!config.stitchShortPages || hasExtraPage || page is InsertPage || page in checkedStitches) return
+        val pages = page.chapter.pages ?: return
+        val next = pages.getOrNull(page.index + 1) ?: return
+        if (!adapter.canStitch(page, next)) return
+        stitchJob = scope.launch {
+            val ready = withTimeoutOrNull(8_000L) {
+                suspend fun ready(p: ReaderPage): Boolean = p.statusFlow.first {
+                    it == Page.State.Ready || it is Page.State.Error
+                } == Page.State.Ready
+                ready(page) && ready(next)
+            } ?: false
+            if (!ready || currentPage !== page) return@launch
+            val target = File(activity.cacheDir, "xy-stitch-${UUID.randomUUID()}.png")
+            var retained = false
+            try {
+                val matched = withContext(Dispatchers.IO) { VerticalStitch.create(page, next, target) }
+                checkedStitches.add(page)
+                if (!matched) return@launch
+                while (!isIdle && currentPage === page) delay(50)
+                if (currentPage !== page || !adapter.canStitch(page, next)) return@launch
+                pager.removeOnPageChangeListener(pagerListener)
+                try {
+                    retained = adapter.registerStitch(page, next, target)
+                } finally {
+                    pager.addOnPageChangeListener(pagerListener)
+                }
+                if (retained) activity.onPageSelected(page, true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat { "XY stitch skipped: ${e.message}" }
+            } finally {
+                if (!retained) target.delete()
+            }
+        }
+    }
 
     /**
      * Currently active item. It can be a chapter page or a chapter transition.
@@ -159,6 +211,7 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
     override fun destroy() {
         super.destroy()
         scope.cancel()
+        adapter.clearStitches()
     }
 
     /**
@@ -206,7 +259,10 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
             currentPage = page
             when (page) {
                 is ReaderPage -> onReaderPageSelected(page, allowPreload, forward, pagePair.second != null)
-                is ChapterTransition -> onTransitionSelected(page)
+                is ChapterTransition -> {
+                    stitchJob?.cancel()
+                    onTransitionSelected(page)
+                }
             }
         }
     }
@@ -238,6 +294,7 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
         val pages = page.chapter.pages ?: return
         logcat { "onReaderPageSelected: ${page.number}/${pages.size}" }
         activity.onPageSelected(page, hasExtraPage)
+        checkForStitch(page, hasExtraPage)
 
         // Notify holder of page change
         getPageHolder(page)?.onPageSelected(forward)

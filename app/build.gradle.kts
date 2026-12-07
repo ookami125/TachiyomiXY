@@ -29,10 +29,10 @@ android {
     namespace = "eu.kanade.tachiyomi"
 
     defaultConfig {
-        applicationId = "eu.kanade.tachiyomi.sy"
+        applicationId = "eu.kanade.tachiyomi.xy"
 
         versionCode = 79
-        versionName = "1.13.0"
+        versionName = "1.13.0-XY1"
 
         buildConfigField("String", "UPSTREAM_VERSION", """"0.20.1"""")
 
@@ -57,12 +57,12 @@ android {
             setProguardFiles(listOf(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"))
 
             buildConfigField("String", "BUILD_TIME", "\"${getBuildTime(useLatestCommitTime = true)}\"")
-            buildConfigField("boolean", "INCLUDE_UPDATER", "true")
+            buildConfigField("boolean", "INCLUDE_UPDATER", "false")
         }
         create("foss") {
             initWith(getByName("release"))
 
-            applicationIdSuffix = ".foss"
+            signingConfig = signingConfigs.getByName("debug")
 
             matchingFallbacks.add("release")
 

@@ -15,6 +15,8 @@ class ReaderPreferences(
     preferenceStore: PreferenceStore,
 ) {
 
+    val stitchShortPages: Preference<Boolean> = preferenceStore.getBoolean("xy_stitch_short_pages", true)
+
     // region General
 
     // SY -->

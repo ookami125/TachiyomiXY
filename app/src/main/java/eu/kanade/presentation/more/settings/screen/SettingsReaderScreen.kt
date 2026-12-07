@@ -66,6 +66,11 @@ object SettingsReaderScreen : SearchableSettings {
             getDisplayGroup(readerPreferences = readerPref),
             getEInkGroup(readerPreferences = readerPref),
             getReadingGroup(readerPreferences = readerPref),
+            Preference.PreferenceItem.SwitchPreference(
+                preference = readerPref.stitchShortPages,
+                title = "Stitch short page fragments",
+                subtitle = "Join matching fragments in single-page reading mode. Reopen the reader to apply.",
+            ),
             getPagedGroup(readerPreferences = readerPref),
             getWebtoonGroup(readerPreferences = readerPref),
             // SY -->

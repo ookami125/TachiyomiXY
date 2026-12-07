@@ -27,6 +27,8 @@ class PagerConfig(
     readerPreferences: ReaderPreferences = Injekt.get(),
 ) : ViewerConfig(readerPreferences, scope) {
 
+    val stitchShortPages = readerPreferences.stitchShortPages.get()
+
     var theme = readerPreferences.readerTheme.get()
         private set
 

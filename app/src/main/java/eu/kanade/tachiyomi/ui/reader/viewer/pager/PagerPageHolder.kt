@@ -31,6 +31,7 @@ import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.decoder.ImageDecoder
 import tachiyomi.i18n.MR
+import java.io.File
 import kotlin.math.max
 
 /**
@@ -42,6 +43,7 @@ class PagerPageHolder(
     val viewer: PagerViewer,
     val page: ReaderPage,
     private var extraPage: ReaderPage? = null,
+    private val stitchedFile: File? = null,
 ) : ReaderPageImageView(readerThemedContext), ViewPagerAdapter.PositionableView {
 
     /**
@@ -74,7 +76,7 @@ class PagerPageHolder(
 
     init {
         loadJob = scope.launch { loadPageAndProcessStatus(1) }
-        extraLoadJob = scope.launch { loadPageAndProcessStatus(2) }
+        if (stitchedFile == null) extraLoadJob = scope.launch { loadPageAndProcessStatus(2) }
     }
 
     /**
@@ -172,6 +174,15 @@ class PagerPageHolder(
 
         try {
             val (source, isAnimated, background) = withIOContext {
+                if (stitchedFile != null) {
+                    val merged = stitchedFile.inputStream().use { Buffer().readFrom(it) }
+                    val background = if (viewer.config.automaticBackground) {
+                        ImageUtil.chooseBackground(context, merged.peek())
+                    } else {
+                        null
+                    }
+                    return@withIOContext Triple(merged, false, background)
+                }
                 streamFn().buffered(16).use { source ->
                     // SY -->
                     if (extraPage != null) {

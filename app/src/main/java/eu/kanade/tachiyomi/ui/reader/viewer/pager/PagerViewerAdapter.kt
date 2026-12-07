@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.viewer.calculateChapterGap
 import eu.kanade.tachiyomi.util.system.createReaderThemeContext
 import eu.kanade.tachiyomi.widget.ViewPagerAdapter
+import java.io.File
 import kotlinx.coroutines.delay
 import tachiyomi.core.common.util.lang.launchUI
 import tachiyomi.core.common.util.system.logcat
@@ -35,6 +36,26 @@ class PagerViewerAdapter(private val viewer: PagerViewer) : ViewPagerAdapter() {
      * Holds preprocessed items so they don't get removed when changing chapter
      */
     private var preprocessed: MutableMap<Int, InsertPage> = mutableMapOf()
+
+    private data class Stitch(val next: ReaderPage, val file: File)
+    private val stitches = mutableMapOf<ReaderPage, Stitch>()
+
+    fun canStitch(first: ReaderPage, next: ReaderPage): Boolean =
+        !viewer.config.doublePages && !viewer.config.dualPageSplit && !viewer.config.dualPageRotateToFit &&
+            first !in stitches && next !in stitches && stitches.values.none { it.next == first || it.next == next } &&
+            subItems.indexOf(first).let { it >= 0 && subItems.getOrNull(it + 1) == next }
+
+    fun registerStitch(first: ReaderPage, next: ReaderPage, file: File): Boolean {
+        if (!canStitch(first, next)) return false
+        stitches[first] = Stitch(next, file)
+        setJoinedItems()
+        return true
+    }
+
+    fun clearStitches() {
+        stitches.values.forEach { it.file.delete() }
+        stitches.clear()
+    }
 
     var nextTransition: ChapterTransition.Next? = null
         private set
@@ -150,7 +171,10 @@ class PagerViewerAdapter(private val viewer: PagerViewer) : ViewPagerAdapter() {
         val item = joinedItems[position].first
         val item2 = joinedItems[position].second
         return when (item) {
-            is ReaderPage -> PagerPageHolder(readerThemedContext, viewer, item, item2 as? ReaderPage)
+            is ReaderPage -> PagerPageHolder(
+                readerThemedContext, viewer, item, item2 as? ReaderPage,
+                stitches[item]?.takeIf { it.next == item2 && !viewer.config.doublePages }?.file,
+            )
             is ChapterTransition -> PagerTransitionHolder(readerThemedContext, viewer, item)
             // SY --> else -> throw NotImplementedError("Holder for ${item.javaClass} not implemented") SY <--
         }
@@ -224,7 +248,21 @@ class PagerViewerAdapter(private val viewer: PagerViewer) : ViewPagerAdapter() {
                     readerItem.shiftedPage = false
                 }
             }
-            this.joinedItems = subItems.map { Pair(it, null) }.toMutableList()
+            val singleItems = mutableListOf<Pair<ReaderItem, ReaderItem?>>()
+            var position = 0
+            while (position < subItems.size) {
+                val item = subItems[position++]
+                val next = (item as? ReaderPage)?.let { stitches[it] }
+                if (viewer.config.stitchShortPages && !viewer.config.dualPageSplit && !viewer.config.dualPageRotateToFit &&
+                    next != null && subItems.getOrNull(position) == next.next && next.file.isFile
+                ) {
+                    singleItems.add(item to next.next)
+                    position++
+                } else {
+                    singleItems.add(item to null)
+                }
+            }
+            this.joinedItems = singleItems
             if (viewer is R2LPagerViewer) {
                 joinedItems.reverse()
             }
